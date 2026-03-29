@@ -36,16 +36,22 @@ def main():
     except Exception as exc:
         logger.error("SerpAPI failed: %s", exc)
 
-    # ── Step 1B: Reviews via Flipkart ────────────────────────────
-    logger.info("\n📡 Step 1/3 (cont): Fetching reviews from Flipkart…")
+    # ── Step 1B: Reviews via SerpAPI ────────────────────────────
+    logger.info("\n📡 Step 1/3 (cont): Fetching reviews from SerpAPI…")
     try:
-        from scraper.flipkart_reviews import FlipkartReviewScraper
-        fk = FlipkartReviewScraper()
-        reviews_df = fk.scrape_all_brands()
-        reviews_scraped = len(reviews_df)
-        logger.info("Flipkart returned %d reviews", reviews_scraped)
+        import pandas as pd
+        products_path = os.path.join(BASE_DIR, "data", "cleaned", "products.csv")
+        if os.path.exists(products_path):
+            existing_products_df = pd.read_csv(products_path)
+            from scraper.serp_scraper import SerpScraper
+            serp = SerpScraper()
+            reviews_df = serp.scrape_reviews(existing_products_df, max_api_calls=80)
+            reviews_scraped = len(reviews_df)
+            logger.info("SerpAPI returned %d reviews", reviews_scraped)
+        else:
+            logger.warning("Cannot run SerpAPI reviews scraper because products.csv is missing.")
     except Exception as exc:
-        logger.error("Flipkart scraper failed: %s", exc)
+        logger.error("SerpAPI reviews scraper failed: %s", exc)
 
     # ── Step 1C: Fallback — only generate what's missing ─────────
     import pandas as pd

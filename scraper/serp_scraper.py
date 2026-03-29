@@ -139,6 +139,77 @@ class SerpScraper:
             logger.info("Saved %d products to %s", len(df), csv_path)
         return df
 
+    def scrape_reviews(self, products_df: pd.DataFrame, max_api_calls: int = 80) -> pd.DataFrame:
+        """Fetch reviews using SerpAPI amazon_product engine."""
+        from serpapi import GoogleSearch
+        all_reviews = []
+        api_calls_made = 0
+        
+        for brand, group in products_df.groupby("brand"):
+            brand_asins = group["asin"].dropna().unique().tolist()
+            brand_api_calls = 0
+            
+            for asin in brand_asins:
+                if brand_api_calls >= 16:
+                    break
+                if api_calls_made >= max_api_calls:
+                    logger.warning("Reached max API calls limit (%d)", max_api_calls)
+                    break
+                    
+                params = {
+                    "engine": "amazon_product",
+                    "amazon_domain": "amazon.in",
+                    "asin": asin,
+                    "api_key": self.api_key
+                }
+                logger.info("SerpAPI review search for ASIN: %s (Brand: %s)", asin, brand)
+                
+                try:
+                    search = GoogleSearch(params)
+                    results = search.get_dict()
+                except Exception as e:
+                    logger.error("SerpAPI review request failed: %s", e)
+                    continue
+                
+                api_calls_made += 1
+                brand_api_calls += 1
+                
+                # Extract reviews from amazon_product endpoint structure
+                reviews_list = []
+                reviews_info = results.get("reviews_information", {})
+                if "authors_reviews" in reviews_info:
+                    reviews_list = reviews_info.get("authors_reviews", [])
+                elif "top_reviews" in results:
+                    reviews_list = results.get("top_reviews", [])
+                
+                for rev in reviews_list:
+                    review_text = rev.get("text") or rev.get("body", "")
+                    title = rev.get("title", "")
+                    rating = rev.get("rating")
+                    if review_text:
+                        all_reviews.append({
+                            "asin": asin,
+                            "review_title": title,
+                            "review_text": review_text,
+                            "star_rating": float(rating) if rating is not None else None,
+                            "brand": brand
+                        })
+                        
+                if api_calls_made >= max_api_calls:
+                    break
+                    
+        df = pd.DataFrame(all_reviews)
+        if not df.empty:
+            original_len = len(df)
+            df = df.drop_duplicates(subset=["review_text"])
+            logger.info("Deduplicated reviews: removed %d identical reviews. Total remaining: %d", original_len - len(df), len(df))
+            
+            csv_path = os.path.join(CLEANED_DIR, "reviews.csv")
+            df.to_csv(csv_path, index=False)
+            logger.info("Saved %d SerpAPI reviews to %s", len(df), csv_path)
+            
+        return df
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s — %(levelname)s — %(message)s")
